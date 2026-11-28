@@ -222,9 +222,10 @@ final class CaptureLayout extends FrameLayout {
         surface = null;
 
         if (reader != null) {
-            reader.setOnImageAvailableListener(null, null);
-            reader.close();
+            ImageReader closing = reader;
             reader = null;
+            closing.setOnImageAvailableListener(null, null);
+            readerHandler.post(closing::close);
         }
 
         if (bitmap != null) {

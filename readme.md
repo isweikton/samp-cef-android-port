@@ -82,8 +82,8 @@ The server side is the same as before: load the SA:MP plugin or the open.mp comp
 | Ignore invalid TLS certificates | always | optional | `ignore_certificate_errors` in `cef/config.json`, off by default for Google Play |
 | PC-like pixel sizing | yes | optional | `pixel_perfect_overlay`, `pixel_perfect_objects` |
 | Pause and window focus handling | yes | yes | activity `onPause`/`onResume`, game pause menu |
-| Client plugins (`cef_initialize`, `cef_samp_mainloop`, …) | DLL | `.so` | from `cef/plugins/` (staged to internal storage) and `libsampcef_plugin_*.so` in the APK |
-| Plugin API: lists, events, focus, readiness | yes | yes | `cef_list_*` replaces CEF `CefListValue` |
+| Client plugins (`cef_initialize`, `cef_samp_mainloop`, …) | DLL | `.so` | `libsampcef_plugin_*.so` in the APK; `cef/plugins/` with `external_plugins` (staged to internal storage) |
+| Plugin API: lists, events, focus, readiness | yes | yes | `cef_list_*` replaces CEF `CefListValue`; foreign or child lists are copied, never double-freed |
 | Plugin API: object browsers, URL, DevTools, keys, audio, server events | no | yes | added in API version 2 |
 | `cef_ready` | always false | yes | |
 | `cef_on_browser_ready` callbacks | not called | yes | called when the page finishes loading |

@@ -57,7 +57,8 @@ pub struct InternalApi {
     cef_try_focus_browser: unsafe extern "C" fn(browser: u32) -> bool,
     cef_browser_exists: unsafe extern "C" fn(browser: u32) -> bool,
     cef_browser_ready: unsafe extern "C" fn(browser: u32) -> bool,
-    cef_on_browser_ready: unsafe extern "C" fn(browser: u32, callback: BrowserReadyCallback),
+    cef_on_browser_ready:
+        unsafe extern "C" fn(browser: u32, callback: Option<BrowserReadyCallback>),
     cef_gta_window_active: unsafe extern "C" fn() -> bool,
 
     api_version: u32,
@@ -405,7 +406,7 @@ impl CefApi {
 
     pub fn on_browser_ready(browser: u32, callback: BrowserReadyCallback) {
         if let Some(api) = api() {
-            unsafe { (api.cef_on_browser_ready)(browser, callback) }
+            unsafe { (api.cef_on_browser_ready)(browser, Some(callback)) }
         }
     }
 

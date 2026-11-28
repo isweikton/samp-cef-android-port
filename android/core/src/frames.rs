@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use parking_lot::Mutex;
 
@@ -16,6 +16,7 @@ struct FrameSlot {
 }
 
 static FRAMES: Mutex<Option<HashMap<u32, FrameSlot>>> = Mutex::new(None);
+static CLOSED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 
 pub fn store(id: u32, source: &[u8], width: usize, height: usize, row_stride: usize, pixel_stride: usize) {
     if width == 0 || height == 0 || pixel_stride != 4 || row_stride < width * 4 {
@@ -30,6 +31,10 @@ pub fn store(id: u32, source: &[u8], width: usize, height: usize, row_stride: us
     };
 
     if source.len() < required {
+        return;
+    }
+
+    if CLOSED.lock().as_ref().is_some_and(|closed| closed.contains(&id)) {
         return;
     }
 
@@ -108,7 +113,19 @@ pub fn invalidate_all() {
     }
 }
 
+pub fn open(id: u32) {
+    if let Some(closed) = CLOSED.lock().as_mut() {
+        closed.remove(&id);
+    }
+
+    if let Some(frames) = FRAMES.lock().as_mut() {
+        frames.remove(&id);
+    }
+}
+
 pub fn remove(id: u32) {
+    CLOSED.lock().get_or_insert_with(HashSet::new).insert(id);
+
     if let Some(frames) = FRAMES.lock().as_mut() {
         frames.remove(&id);
     }
@@ -116,6 +133,7 @@ pub fn remove(id: u32) {
 
 pub fn clear() {
     FRAMES.lock().take();
+    CLOSED.lock().take();
 }
 
 #[cfg(test)]
@@ -132,6 +150,14 @@ mod tests {
         assert_eq!(dst, vec![3, 2, 1, 4, 7, 6, 5, 8]);
         assert!(!copy_into(7, &mut dst, 8, 2, 1, 0));
         assert!(copy_into(7, &mut dst, 8, 2, 1, FRAME_FORCE));
+        remove(7);
+
+        store(7, &source, 2, 1, 12, 4);
+        assert!(!copy_into(7, &mut dst, 8, 2, 1, FRAME_FORCE));
+
+        open(7);
+        store(7, &source, 2, 1, 12, 4);
+        assert!(copy_into(7, &mut dst, 8, 2, 1, 0));
         remove(7);
     }
 }

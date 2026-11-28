@@ -70,6 +70,18 @@ impl WebClient {
         self.internal_hide(hide, false);
     }
 
+    fn hide_suppressed(&mut self, hide: bool, suppressed: bool) {
+        if suppressed {
+            self.prev_hidden_flag = hide;
+
+            if !self.hidden {
+                self.internal_hide(true, false);
+            }
+        } else {
+            self.hide(hide);
+        }
+    }
+
     fn internal_hide(&mut self, hide: bool, update_prev: bool) {
         if update_prev {
             self.prev_hidden_flag = self.hidden;
@@ -156,9 +168,16 @@ impl Manager {
         tracing::trace!(browser = id, url = %url, "creating overlay browser");
 
         self.close_existing(id);
+        crate::frames::open(id);
 
-        let client = WebClient::new(id, false);
-        crate::java::create_browser(id, &url, hidden, false);
+        let mut client = WebClient::new(id, false);
+        crate::java::create_browser(id, &url, hidden || self.do_not_draw, false);
+
+        if self.do_not_draw {
+            client.prev_hidden_flag = hidden;
+            client.internal_hide(true, false);
+        }
+
         self.clients.insert(id, client);
     }
 
@@ -173,9 +192,15 @@ impl Manager {
         let url = crate::assets::resolve_webview_url(&ext.url);
 
         self.close_existing(ext.id);
+        crate::frames::open(ext.id);
 
-        let client = WebClient::new(ext.id, true);
-        crate::java::create_browser(ext.id, &url, false, true);
+        let mut client = WebClient::new(ext.id, true);
+        crate::java::create_browser(ext.id, &url, self.do_not_draw, true);
+
+        if self.do_not_draw {
+            client.internal_hide(true, false);
+        }
+
         self.clients.insert(ext.id, client);
 
         let ext_client = ExternalClient {
@@ -222,6 +247,7 @@ impl Manager {
         }
 
         let clients = &mut self.clients;
+        let suppressed = self.do_not_draw;
 
         self.clients_on_txd
             .iter_mut()
@@ -233,7 +259,7 @@ impl Manager {
                     client.object_list.insert(object_id);
 
                     if cl.object_ids.len() == 1 {
-                        client.hide(false);
+                        client.hide_suppressed(false, suppressed);
                     }
                 }
             });
@@ -241,6 +267,7 @@ impl Manager {
 
     pub fn browser_remove_from_object(&mut self, id: u32, object_id: i32) {
         let clients = &mut self.clients;
+        let suppressed = self.do_not_draw;
 
         self.clients_on_txd
             .iter_mut()
@@ -263,7 +290,7 @@ impl Manager {
                 if cl.object_ids.is_empty()
                     && let Some(client) = clients.get_mut(&id)
                 {
-                    client.hide(true);
+                    client.hide_suppressed(true, suppressed);
                 }
             });
     }
@@ -292,7 +319,10 @@ impl Manager {
 
             client.view_active = true;
             client.resize(width, height);
-            client.restore_hide_status();
+
+            if !self.do_not_draw {
+                client.restore_hide_status();
+            }
         }
 
         client.view_size()
@@ -352,8 +382,10 @@ impl Manager {
     }
 
     pub fn hide_browser(&mut self, id: u32, hide: bool) {
+        let suppressed = self.do_not_draw;
+
         if let Some(browser) = self.clients.get_mut(&id) {
-            browser.hide(hide);
+            browser.hide_suppressed(hide, suppressed);
         }
     }
 
@@ -677,6 +709,18 @@ mod tests {
         manager.close_browser(2);
         assert_eq!(manager.focused(), None);
         assert!(!manager.is_input_blocked());
+    }
+
+    #[test]
+    fn browsers_created_while_suppressed_stay_hidden_until_restore() {
+        let mut manager = manager();
+        manager.do_not_draw(true);
+        manager.create_browser(3, "about:blank", false);
+        manager.hide_browser(3, false);
+        assert!(manager.client(3).unwrap().is_hidden());
+
+        manager.do_not_draw(false);
+        assert!(!manager.client(3).unwrap().is_hidden());
     }
 
     #[test]

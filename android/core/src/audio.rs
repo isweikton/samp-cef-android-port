@@ -97,6 +97,11 @@ impl Audio {
     pub fn update_browser(
         &mut self, browser: u32, settings: BrowserAudioSettings, sources: &[ObjectSource],
     ) {
+        if sources.is_empty() {
+            self.send_spatial(browser, "{\"o\":[]}".to_owned());
+            return;
+        }
+
         let Some(listener) = self.listener else {
             return;
         };
@@ -139,6 +144,10 @@ impl Audio {
         })
         .to_string();
 
+        self.send_spatial(browser, payload);
+    }
+
+    fn send_spatial(&mut self, browser: u32, payload: String) {
         if self.sent_spatial.get(&browser) == Some(&payload) {
             return;
         }

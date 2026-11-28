@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 use std::path::{Path, PathBuf};
@@ -104,9 +104,42 @@ struct ExternalManager {
     plugins: RwLock<Arc<Vec<ExtPlugin>>>,
     window_active: AtomicBool,
     ready: AtomicBool,
+    plugins_loaded: AtomicBool,
 }
 
 static PLUGINS: RwLock<Option<Arc<ExternalManager>>> = RwLock::new(None);
+static LIVE_LISTS: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
+
+fn register_list(list: *mut CefList) -> *mut CefList {
+    LIVE_LISTS
+        .lock()
+        .get_or_insert_with(HashSet::new)
+        .insert(list as usize);
+    list
+}
+
+fn unregister_list(list: *mut CefList) -> bool {
+    LIVE_LISTS
+        .lock()
+        .as_mut()
+        .is_some_and(|lists| lists.remove(&(list as usize)))
+}
+
+unsafe fn take_list(list: *mut CefList) -> List {
+    if list.is_null() {
+        return List::new();
+    }
+
+    let copy = unsafe { (*list).to_list() };
+
+    if unregister_list(list) {
+        unsafe {
+            drop(Box::from_raw(list));
+        }
+    }
+
+    copy
+}
 
 struct ExtPlugin {
     #[allow(dead_code)]
@@ -135,7 +168,8 @@ pub struct InternalApi {
     cef_try_focus_browser: unsafe extern "C" fn(browser: u32) -> bool,
     cef_browser_exists: unsafe extern "C" fn(browser: u32) -> bool,
     cef_browser_ready: unsafe extern "C" fn(browser: u32) -> bool,
-    cef_on_browser_ready: unsafe extern "C" fn(browser: u32, callback: BrowserReadyCallback),
+    cef_on_browser_ready:
+        unsafe extern "C" fn(browser: u32, callback: Option<BrowserReadyCallback>),
     cef_gta_window_active: unsafe extern "C" fn() -> bool,
 
     api_version: u32,
@@ -229,9 +263,22 @@ pub fn initialize(event_tx: Sender<Event>, manager: Arc<Mutex<Manager>>) -> Call
         plugins: RwLock::new(Arc::new(Vec::new())),
         window_active: AtomicBool::new(true),
         ready: AtomicBool::new(false),
+        plugins_loaded: AtomicBool::new(false),
     });
 
-    *PLUGINS.write() = Some(external.clone());
+    *PLUGINS.write() = Some(external);
+
+    callbacks
+}
+
+pub fn load_plugins() {
+    let Some(external) = external() else {
+        return;
+    };
+
+    if external.plugins_loaded.swap(true, Ordering::SeqCst) {
+        return;
+    }
 
     let mut plugins = Vec::new();
 
@@ -241,9 +288,9 @@ pub fn initialize(event_tx: Sender<Event>, manager: Arc<Mutex<Manager>>) -> Call
         }
     }
 
-    *external.plugins.write() = Arc::new(plugins);
+    tracing::debug!(count = plugins.len(), "client plugins discovered");
 
-    callbacks
+    *external.plugins.write() = Arc::new(plugins);
 }
 
 fn plugin_candidates() -> Vec<PathBuf> {
@@ -267,6 +314,17 @@ fn plugin_candidates() -> Vec<PathBuf> {
     }
 
     let plugins_dir = crate::utils::cef_dir().join("plugins");
+
+    if !crate::current_config().external_plugins {
+        if plugins_dir.is_dir() {
+            tracing::warn!(
+                path = %plugins_dir.display(),
+                "plugins on external storage are ignored; set external_plugins in config.json to load them"
+            );
+        }
+
+        return candidates;
+    }
 
     if let Ok(entries) = std::fs::read_dir(&plugins_dir) {
         let mut found: Vec<PathBuf> = entries
@@ -373,11 +431,13 @@ pub fn call_initialize() {
         ext.ready.store(true, Ordering::SeqCst);
     }
 
-    let mut api = make_api_struct();
+    static API: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+    let api = *API.get_or_init(|| Box::into_raw(Box::new(make_api_struct())) as usize) as *mut InternalApi;
 
     for_each_plugin(|plugin| {
         if let Some(func) = plugin.initialize {
-            func(&mut api);
+            func(api);
         }
     });
 }
@@ -491,7 +551,7 @@ unsafe extern "C" fn cef_focus_browser(id: u32, focus: bool) {
 }
 
 unsafe extern "C" fn cef_create_list() -> *mut CefList {
-    Box::into_raw(Box::new(CefList::new()))
+    register_list(Box::into_raw(Box::new(CefList::new())))
 }
 
 unsafe extern "C" fn cef_emit_event(event: *const c_char, list: *mut CefList) {
@@ -499,11 +559,7 @@ unsafe extern "C" fn cef_emit_event(event: *const c_char, list: *mut CefList) {
         return;
     };
 
-    let list = if list.is_null() {
-        List::new()
-    } else {
-        unsafe { Box::from_raw(list) }.to_list()
-    };
+    let list = unsafe { take_list(list) };
 
     if let Some(external) = external() {
         let _ = external.event_tx.send(Event::EmitEvent(event, list));
@@ -515,11 +571,7 @@ unsafe extern "C" fn cef_emit_server_event(event: *const c_char, list: *mut CefL
         return;
     };
 
-    let list = if list.is_null() {
-        List::new()
-    } else {
-        unsafe { Box::from_raw(list) }.to_list()
-    };
+    let list = unsafe { take_list(list) };
 
     if let Some(external) = external() {
         let arguments = crate::app::server_arguments(&list, 0);
@@ -582,7 +634,11 @@ unsafe extern "C" fn cef_browser_ready(browser: u32) -> bool {
         .unwrap_or(false)
 }
 
-unsafe extern "C" fn cef_on_browser_ready(browser: u32, callback: BrowserReadyCallback) {
+unsafe extern "C" fn cef_on_browser_ready(browser: u32, callback: Option<BrowserReadyCallback>) {
+    let Some(callback) = callback else {
+        return;
+    };
+
     if let Some(ext) = external() {
         let call_now = ext.manager.lock().add_browser_ready(browser, callback);
 
@@ -762,15 +818,21 @@ unsafe extern "C" fn cef_list_set_list(list: *mut CefList, index: usize, value: 
         return;
     }
 
-    let child = unsafe { Box::from_raw(value) };
+    let child = Box::new(CefList::from_list(&unsafe { (*value).to_list() }));
 
-    if let Some(list) = unsafe { list_mut(list) } {
-        list.set(index, CefValue::List(child));
+    if let Some(target) = unsafe { list_mut(list) } {
+        target.set(index, CefValue::List(child));
+    }
+
+    if unregister_list(value) {
+        unsafe {
+            drop(Box::from_raw(value));
+        }
     }
 }
 
 unsafe extern "C" fn cef_list_destroy(list: *mut CefList) {
-    if !list.is_null() {
+    if !list.is_null() && unregister_list(list) {
         unsafe {
             drop(Box::from_raw(list));
         }

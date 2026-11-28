@@ -64,7 +64,7 @@ pub fn configure_from_disk() {
     *CONFIG.write() = Some(config);
 }
 
-fn current_config() -> ClientConfig {
+pub fn current_config() -> ClientConfig {
     CONFIG.read().clone().unwrap_or_default()
 }
 

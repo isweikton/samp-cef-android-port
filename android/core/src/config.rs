@@ -16,6 +16,7 @@ pub struct ClientConfig {
     pub remote_debugging: bool,
     pub max_object_fps: u32,
     pub apk_assets: bool,
+    pub external_plugins: bool,
 }
 
 impl Default for ClientConfig {
@@ -29,6 +30,7 @@ impl Default for ClientConfig {
             remote_debugging: false,
             max_object_fps: 0,
             apk_assets: true,
+            external_plugins: false,
         }
     }
 }

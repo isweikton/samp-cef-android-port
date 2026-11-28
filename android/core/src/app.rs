@@ -1,4 +1,4 @@
-use std::sync::{Arc, Once};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
@@ -272,6 +272,7 @@ impl App {
         );
 
         self.samp_ready = true;
+        crate::external::load_plugins();
         self.audio.reset();
         let _ = self.event_tx.send(Event::RuntimeAttached);
     }
@@ -584,7 +585,6 @@ impl App {
             .lock()
             .external_browsers()
             .iter()
-            .filter(|browser| !browser.object_ids.is_empty())
             .map(|browser| (browser.id, browser.audio_settings, browser.object_ids.clone()))
             .collect();
 
@@ -690,11 +690,8 @@ pub fn initialize() -> bool {
 }
 
 pub fn uninitialize() {
-    static DESTROY: Once = Once::new();
-
-    DESTROY.call_once(|| unsafe {
-        APP.take();
-    });
+    let app = unsafe { APP.take() };
+    drop(app);
 }
 
 pub fn mainloop() {

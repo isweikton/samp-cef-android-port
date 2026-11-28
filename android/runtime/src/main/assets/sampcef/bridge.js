@@ -500,6 +500,14 @@
         return;
       }
 
+      if (!this.virtualVolume.has(element)) {
+        try {
+          this.virtualVolume.set(element, this.volumeDescriptor.get.call(element));
+        } catch (error) {
+          this.virtualVolume.set(element, 1);
+        }
+      }
+
       if (!this.elements.has(element)) {
         this.elements.add(element);
       }

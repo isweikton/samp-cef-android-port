@@ -285,6 +285,14 @@ final class CefBrowser {
         pushState("viewportWidth", width);
     }
 
+    int captureWidth() {
+        return width;
+    }
+
+    int captureHeight() {
+        return height;
+    }
+
     void onRootResized(int rootWidth) {
         if (!external && rootWidth > 0) {
             pushState("viewportWidth", rootWidth);

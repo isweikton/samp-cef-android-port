@@ -322,6 +322,8 @@ public final class SampCef {
             boolean muted = old.isMuted();
             boolean listen = old.listensKeys();
             boolean devTools = old.devToolsEnabled();
+            int width = old.captureWidth();
+            int height = old.captureHeight();
             String url = old.currentUrl();
 
             old.destroy();
@@ -332,6 +334,11 @@ public final class SampCef {
             browser.setMuted(muted);
             browser.setListenKeys(listen);
             browser.setDevTools(devTools);
+
+            if (old.external && width > 1 && height > 1) {
+                browser.resize(width, height);
+            }
+
             browser.setFocused(focusedId == old.id && !inputCorrupted);
             browser.load(url);
         });

@@ -37,7 +37,8 @@ cef_client.log
   "object_capture": "hardware",
   "max_object_fps": 0,
   "remote_debugging": false,
-  "apk_assets": true
+  "apk_assets": true,
+  "external_plugins": false
 }
 ```
 
@@ -51,6 +52,7 @@ cef_client.log
 | `max_object_fps` | frame rate cap for object browsers; `0` follows the game frame rate, at least 15 |
 | `remote_debugging` | always allow WebView debugging through `chrome://inspect` |
 | `apk_assets` | look up `assets/cef/assets/...` inside the APK when a file is missing on disk |
+| `external_plugins` | load plugins from `cef/plugins/`. Off by default: other apps may write external storage, and plugins run inside the game. Plugins bundled in the APK (`libsampcef_plugin_*.so`) always load |
 
 A page's own `<meta name="viewport">` takes precedence over these settings.
 
@@ -60,8 +62,8 @@ A page's own `<meta name="viewport">` takes precedence over these settings.
   noticeable amount of phone memory.
 - A focused browser takes every touch and key. Players cannot leave focus themselves; the page has
   to release it, for example on `Escape`, which Android delivers for the Back button.
-- Plugins from `cef/plugins/` are copied into the app's internal storage before loading, because
-  Android does not allow executing code from external storage.
+- Plugins from `cef/plugins/` load only with `external_plugins: true` and are copied into the
+  app's internal storage first, because Android does not allow executing code from external storage.
 - Cache, cookies, and `localStorage` live in the app's internal data, not in the game directory;
   Android WebView cannot relocate them.
 - Pages get touches instead of a mouse. `click`, `dblclick`, `touchstart`, and `pointerdown` behave
@@ -177,10 +179,13 @@ The first 14 fields of `sampcef_api_t` match the Windows `InternalApi` order
 
 List ownership:
 
-- a list from `cef_create_list` must be passed to `cef_emit_event` / `cef_emit_server_event`
-  (they take ownership) or released with `cef_list_destroy`;
-- the list given to an `EventCallback` is valid only during the call; item 0 is the event name;
-- `cef_list_set_list` takes ownership of the child list;
+- a list from `cef_create_list` must be passed to `cef_emit_event` / `cef_emit_server_event` /
+  `cef_list_set_list` (they take ownership) or released with `cef_list_destroy`;
+- the list given to an `EventCallback` is valid only during the call; item 0 is the event name.
+  It may be forwarded to `cef_emit_event` right away; the client copies it;
+- a child list from `cef_list_get_list` belongs to its parent: `cef_list_destroy` ignores it, and
+  `cef_list_set_list` / `cef_emit_*` copy it;
+- the `sampcef_api_t` pointer stays valid until the game exits;
 - a string from `cef_list_get_string` lives as long as the list and the item.
 
 An `EventCallback` returns `EXTERNAL_BREAK` to keep the event from the server, or
