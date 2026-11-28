@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>samp-cef Android object texture</title>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      font: 700 11vw/1.05 sans-serif;
+      color: white;
+      background: repeating-conic-gradient(#7c3aed 0 25%, #06b6d4 0 50%) 0 / 25% 25%;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      text-align: center;
+      text-shadow: 0 0.04em 0.12em black;
+    }
+
+    #clock {
+      font-size: 6vw;
+    }
+  </style>
+</head>
+<body>
+  <div>ANDROID<br>OBJECT<br><span id="clock"></span></div>
+  <script>
+    const clock = document.getElementById("clock");
+    setInterval(() => {
+      clock.textContent = new Date().toLocaleTimeString();
+    }, 250);
+
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+
+    oscillator.type = "triangle";
+    oscillator.frequency.value = 330;
+    gain.gain.value = 0.2;
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    context.resume().catch(() => {});
+  </script>
+</body>
+</html>
