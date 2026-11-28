@@ -134,6 +134,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cef-api"
+version = "0.2.0"
+
+[[package]]
 name = "cef-messages"
 version = "0.1.0"
 dependencies = [

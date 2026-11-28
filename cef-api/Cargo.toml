@@ -1,0 +1,8 @@
+[package]
+name = "cef-api"
+version = "0.2.0"
+authors = ["ZOTTCE <zottce@gmail.com>", "isweikton"]
+edition = "2024"
+rust-version = "1.93"
+
+[dependencies]
