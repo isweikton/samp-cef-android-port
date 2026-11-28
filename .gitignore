@@ -7,3 +7,7 @@ deploy.cmd
 /redist
 .xwin
 .DS_Store
+/android/runtime/build
+/android/runtime/src/main/jniLibs
+/android/runtime/.cxx
+local.properties
