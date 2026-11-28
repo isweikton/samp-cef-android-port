@@ -33,6 +33,7 @@ void sampcef_set_window_active(int active);
 int sampcef_input_blocked(void);
 int sampcef_input_available(uint32_t browser);
 
+int sampcef_attached_objects(int32_t *out, int capacity);
 int sampcef_object_browsers(int32_t object_id, uint32_t *out, int capacity);
 int sampcef_browser_texture(uint32_t browser, char *out, int capacity, int32_t *scale);
 int sampcef_browser_attach_texture(uint32_t browser, int raster_width, int raster_height, int *out_width, int *out_height);

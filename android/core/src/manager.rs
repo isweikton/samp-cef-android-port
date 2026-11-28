@@ -306,6 +306,18 @@ impl Manager {
             .collect()
     }
 
+    pub fn attached_objects(&self) -> Vec<i32> {
+        let mut objects: Vec<i32> = self
+            .clients_on_txd
+            .iter()
+            .flat_map(|cl| cl.object_ids.iter().copied())
+            .collect();
+
+        objects.sort_unstable();
+        objects.dedup();
+        objects
+    }
+
     pub fn external_client(&self, id: u32) -> Option<&ExternalClient> {
         self.clients_on_txd.iter().find(|cl| cl.id == id)
     }

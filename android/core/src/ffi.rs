@@ -156,6 +156,20 @@ pub unsafe extern "C" fn sampcef_object_browsers(object_id: i32, out: *mut u32, 
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn sampcef_attached_objects(out: *mut i32, capacity: c_int) -> c_int {
+    let objects = with_manager(Vec::new(), |manager| manager.attached_objects());
+
+    if !out.is_null() && capacity > 0 {
+        let count = objects.len().min(capacity as usize);
+        unsafe {
+            std::ptr::copy_nonoverlapping(objects.as_ptr(), out, count);
+        }
+    }
+
+    objects.len().min(c_int::MAX as usize) as c_int
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sampcef_browser_texture(
     browser: u32, out: *mut c_char, capacity: c_int, scale: *mut i32,
 ) -> c_int {
