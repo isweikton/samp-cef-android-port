@@ -1,18 +1,11 @@
 [workspace]
 resolver = "3"
 members = [
-    "cef-sys",
-    "cef",
-    "loader",
-    "client",
-    "renderer",
     "messages",
+    "network",
     "server-core",
     "server",
     "openmp-component",
-    "cef-api",
-    "cef-interface",
-    "network",
 ]
 
 
