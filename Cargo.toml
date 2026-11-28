@@ -6,6 +6,7 @@ members = [
     "server-core",
     "server",
     "openmp-component",
+    "android/core",
 ]
 
 
