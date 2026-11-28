@@ -1,101 +1,67 @@
 # Build notes
 
-## Pinned CEF input
+## Android client
 
-Client builds use the exact official CEF archive recorded in `cef-distribution.json`. The manifest contains the URL, archive size, SHA-1, SHA-256, CEF/Chromium versions, release branch, and stable CEF API version.
+Requirements:
 
-Download and extract the verified distribution with Node.js:
+- stable Rust with `aarch64-linux-android` and `armv7-linux-androideabi`;
+- Android NDK r26 or newer, `ANDROID_NDK_HOME` pointing to it;
+- `cargo-ndk` (`cargo install cargo-ndk`);
+- Android Gradle Plugin 8 and JDK 17 for the `android/runtime` module.
 
-```powershell
-node scripts/download-cef.mjs --output third_party/cef
-$env:CEF_PATH = (Resolve-Path third_party/cef).Path
+Build `libsampcef.so` for both ABIs into `android/runtime/src/main/jniLibs/`:
+
+```sh
+android/scripts/build-core.sh
 ```
 
-The downloader refuses to replace an unrelated output directory or reuse an archive whose size or SHA-256 does not match the manifest. `CEF_PATH` is the distribution root containing `Release/libcef.lib`, `Resources/`, and `include/`. Use `--archive <path>` to select the archive cache or `--download-only` to verify the download without extracting it.
-
-## Native Windows build
-
-Install stable Rust, the 32-bit MSVC target, Visual Studio 2022 Build Tools with C++, and Node.js 20 or newer.
+On Windows:
 
 ```powershell
-rustup target add i686-pc-windows-msvc
-$env:CEF_PATH = (Resolve-Path third_party/cef).Path
-
-cargo build --release --target i686-pc-windows-msvc `
-  -p cef-client -p cef-renderer -p cef-loader
+android/scripts/build-core.ps1
 ```
 
-Outputs are written to `target/i686-pc-windows-msvc/release/`:
+Options: `--debug` / `-DebugBuild`, `--abi <armeabi-v7a|arm64-v8a>` / `-Abi`, `--api <level>` /
+`-Api` (24 by default), `--output <dir>` / `-Output`. Release builds are stripped with the NDK's
+`llvm-strip`. `arm64-v8a` is linked with 16 KB page alignment (`.cargo/config.toml`), as Google
+Play requires for new apps.
 
-- `cef_loader.dll` becomes `cef.asi` in the package;
-- `cef_client.dll` becomes `cef/cef-client.dll` and is loaded by the ASI loader;
-- `cef-renderer.exe` is the CEF renderer subprocess.
-
-## Runtime package
-
-Never assemble a CEF 150 installation by copying only three binaries. Package the compiled client together with the complete required CEF runtime:
-
-```powershell
-node scripts/package-client.mjs --cef $env:CEF_PATH --output redist
-```
-
-Optional arguments:
-
-- `--target <directory>` selects another directory containing `cef_loader.dll`, `cef_client.dll`, and `cef-renderer.exe`;
-- `--output <directory>` changes the package destination;
-- `--cef <directory>` overrides `CEF_PATH`.
-
-The packager verifies the installed CEF manifest before copying files. It creates `redist/cef.asi`, `redist/cef/`, and `redist/package-manifest.json`. The package manifest records the CEF API version, target triple, and SHA-256 of every runtime payload file.
+`android/runtime` is an Android library module. Include it from the client's Gradle settings (see
+`android/integration/buy21/README.md`); it adds `libsampcef.so`, `assets/sampcef/bridge.js`, and
+the `androidx.webkit` dependency to the APK.
 
 ## Tests and linting
 
-CEF-linked test executables need `Release/libcef.dll` on `PATH`:
-
-```powershell
-$env:CEF_PATH = (Resolve-Path third_party/cef).Path
-$env:PATH = "$env:CEF_PATH\Release;$env:PATH"
-
-cargo test --release --target i686-pc-windows-msvc -p cef -p cef-client
-cargo clippy --release --target i686-pc-windows-msvc -p cef-client --no-deps
-```
-
-## Regenerating CEF bindings
-
-Bindings are generated from the headers in the pinned distribution and the stable API version in `cef-distribution.json`:
-
-```powershell
-$env:CEF_PATH = (Resolve-Path third_party/cef).Path
-$env:LIBCLANG_PATH = "C:/path/to/llvm/bin"
-cargo install bindgen-cli --version 0.72.1 --locked
-node scripts/generate-cef-bindings.mjs
-```
-
-The generator targets Windows x86 and normalizes CEF callbacks to Rust's Windows `system` ABI.
-
-## Cross-compiling the Windows client from macOS/Linux
-
-Install:
-
-- `cargo-xwin` with `cargo install cargo-xwin --locked`;
-- Node.js, `curl`, `7z`, `nasm`, and LLVM with `llvm-lib`;
-- Rust's `i686-pc-windows-msvc` target.
-
-Run:
+Unit tests of the client core run on the host:
 
 ```sh
-scripts/build-client-win32.sh
+cargo test --package cef-android
 ```
 
-The script downloads and verifies CEF when `CEF_PATH` is unset. Set `DX_SDK` to an existing DirectX SDK June 2010 `Lib/x86` directory, or allow the script to download and extract it into `third_party/dxsdk`.
+Clippy for an Android target:
+
+```sh
+cargo ndk -t arm64-v8a -P 24 clippy --package cef-android --package cef-api -- -D warnings
+```
 
 ## SA:MP server plugin
 
-Build the legacy 32-bit Linux server plugin separately from the Windows client crates:
+Linux:
 
 ```sh
 rustup target add i686-unknown-linux-gnu
 cargo build --release --package cef-server --target i686-unknown-linux-gnu
 ```
+
+Windows:
+
+```sh
+rustup target add i686-pc-windows-msvc
+cargo build --release --package cef-server --target i686-pc-windows-msvc
+```
+
+The server is unchanged from the Windows project and serves PC and Android clients at the same
+time.
 
 ## open.mp component
 
