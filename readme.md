@@ -1,157 +1,100 @@
-# samp-cef
+# samp-cef-android-port
 
-`samp-cef` embeds Chromium Embedded Framework into GTA San Andreas Multiplayer and lets a gamemode or a client-side plugin render HTML, CSS, and JavaScript interfaces in-game.
+Android port of [samp-cef](https://github.com/zottce/samp-cef): HTML, CSS, and JavaScript
+interfaces inside the mobile GTA San Andreas (2.10) SA:MP client, driven by a gamemode or by client
+plugins.
 
-This repository is a framework/SDK rather than a standalone mod. Using it requires a server plugin or open.mp component, the client package, and a web interface built for the browser API.
+The Windows client embedded Chromium Embedded Framework. CEF has no Android build, so this port
+renders with the system Android WebView (Chromium, updated through Google Play) and keeps
+everything around it: the network protocol, the SA:MP server plugin and open.mp component, the
+Pawn API, the `window.cef` JavaScript API, and the client plugin API. The same server works for PC
+and Android players at once.
 
-## Current status
+## Repository layout
 
-| Area | Supported configuration |
+| Path | Contents |
 | --- | --- |
-| Client | Windows x86, Windows 10 or newer |
-| SA:MP client | 0.3.DL R1, 0.3.7 R1, and 0.3.7 R3; DL R1 and R3-2 are covered by smoke tests |
-| CEF | Official stable `windows32` standard distribution, CEF 150 |
-| Rendering | Software BGRA off-screen rendering; GPU and GPU compositing are currently disabled |
-| Media | WebM VP9 + Opus; proprietary H.264 + AAC codecs are not included |
-| Server | SA:MP plugin and native open.mp component |
+| `android/core` | `libsampcef.so`, the client core in Rust: QUIC connection, browser manager, plugins, C API |
+| `android/runtime` | Android library module: WebView layer, offscreen capture, JS bridge |
+| `android/include` | `sampcef.h` (game integration), `sampcef_plugin.h` (client plugins) |
+| `android/integration/buy21` | example integration into a Buy_2.1-style SA:MP mobile client |
+| `android/scripts` | `build-core.sh`, `build-core.ps1` |
+| `cef-api` | Rust helper for client plugins |
+| `messages`, `network`, `proto` | protocol shared by client and server, unchanged |
+| `server`, `server-core`, `openmp-component` | SA:MP plugin and open.mp component, unchanged |
+| `examples/android-smoke` | manual on-device test |
+| `examples/pwd-prompt` | password prompt example |
 
-SA:MP 0.3.7 R2 is not currently supported by the client API. Do not mix client binaries from different SA:MP revisions.
+The Windows client crates (`client`, `renderer`, `loader`, `cef`, `cef-sys`, `d3dx9`,
+`cef-interface`) and their scripts were removed.
 
-## Features
-
-- Create browser views from a gamemode or a client-side plugin through the C ABI.
-- Render a browser on an SA:MP object texture, including spatial audio settings.
-- Exchange typed events between Pawn, the browser process, and client plugins.
-- Load HTTP/HTTPS pages or sandboxed local assets from `<GTA>/cef/assets`.
-- Forward mouse and keyboard input, resize events, DevTools requests, and browser audio.
-- Run the server side as either a legacy SA:MP plugin or an open.mp component.
-
-## Installing the client package
-
-Download the `cef.zip` artifact from [GitHub Actions](https://github.com/zottce/samp-cef/actions), or build and package it using the instructions below. Extract it into the GTA San Andreas directory:
-
-```text
-gta_sa.exe
-cef.asi
-cef/
-  cef-client.dll
-  cef-renderer.exe
-  libcef.dll
-  chrome_elf.dll
-  locales/
-  resources.pak
-  ...
-```
-
-Keep the complete `cef/` directory from the package. CEF 150 requires more runtime files than the old CEF 89 client, so copying only `libcef.dll`, `cef-client.dll`, and `cef-renderer.exe` is not sufficient.
-
-Client logging is configured in `<GTA>/cef/config.json`. The `log_level` field accepts `off`, `error`, `warn`, `info`, `debug`, or `trace` and defaults to `info`. Client events are written to `<GTA>/cef_client.log`.
-
-Server logging also defaults to `info`. Set the `SAMP_CEF_LOG_LEVEL` environment variable to `off`, `error`, `warn`, `info`, `debug`, or `trace` before starting a legacy SA:MP or open.mp server to override it.
-
-Local pages belong in `<GTA>/cef/assets/`. Browser cache, cookies, logs, and per-instance data are stored under `<GTA>/cef/user_data/`.
-
-Launch multiplayer through `samp.exe`; starting `gta_sa.exe` directly launches single-player GTA.
-
-## Building the Windows x86 client
-
-Requirements:
-
-- stable Rust with the `i686-pc-windows-msvc` target;
-- Visual Studio 2022 Build Tools with the C++ toolchain;
-- Node.js 20 or newer;
-- `tar` with bzip2 support (included with current Windows versions).
-
-From PowerShell:
-
-```powershell
-rustup target add i686-pc-windows-msvc
-
-node scripts/download-cef.mjs --output third_party/cef
-$env:CEF_PATH = (Resolve-Path third_party/cef).Path
-
-cargo build --release --target i686-pc-windows-msvc `
-  -p cef-client -p cef-renderer -p cef-loader
-
-node scripts/package-client.mjs --cef $env:CEF_PATH --output redist
-```
-
-The package is written to `redist/`:
-
-- `redist/cef.asi` is the loader;
-- `redist/cef/` is the complete client runtime;
-- `redist/package-manifest.json` contains SHA-256 hashes for every runtime payload file.
-
-`CEF_PATH` must point to the root of the extracted official distribution. Its import library must be at `Release/libcef.lib`.
-
-See [docs/build.md](docs/build.md) for tests, cross-compilation, bindings generation, and server builds.
-
-## Pinned CEF distribution
-
-The exact distribution is defined in [cef-distribution.json](cef-distribution.json). Build and CI scripts never resolve a floating `latest` archive.
-
-- CEF: `150.0.11+gb887805+chromium-150.0.7871.115`
-- Chromium: `150.0.7871.115`
-- Release branch: `7871`
-- Stable CEF API version: `15000`
-- Platform: `windows32`
-- Distribution: official `standard` archive
-- SHA-256: `03b6b34328ef943d04bbd06479b097de4046e89439ae2d6122d0e95e517a7909`
-
-This archive intentionally uses the official codec set. H.264 and AAC are expected to be unavailable; proprietary codecs are outside the current migration scope.
-
-## Smoke testing
-
-The fixture in [examples/cef150-smoke](examples/cef150-smoke/README.md) verifies the behavior expected from the previous client plugin:
-
-- local HTML with the correct MIME type;
-- HTTP fetch and browser/renderer JS IPC;
-- keyboard, mouse, resize, and software OSR updates;
-- object texture replacement on SA:MP R3;
-- WebM VP9 + Opus playback;
-- expected rejection of H.264 + AAC.
-
-## Workspace crates
-
-- `cef-sys` — generated Windows x86 CEF C API bindings.
-- `cef` — safe and ref-counted Rust wrappers around the CEF C API.
-- `cef-client` — the injected SA:MP client plugin.
-- `cef-renderer` — the CEF renderer subprocess.
-- `cef-loader` — the ASI loader, packaged as `cef.asi`.
-- `cef-api` — API used by third-party client plugins.
-- `cef-interface` — example client-side interface plugin.
-- `cef-messages`, `cef-network` — protocol messages and transport.
-- `cef-server`, `cef-server-core` — legacy SA:MP server plugin implementation.
-- `cef-openmp` — native open.mp component bridge.
-- `openmp-component` — native open.mp component.
-
-## Server builds
-
-Build only the server target appropriate for the host. Building the entire workspace on Linux also selects Windows-only crates.
+## Quick start
 
 ```sh
-cargo build --release --package cef-server --target i686-unknown-linux-gnu
+cargo install cargo-ndk
+export ANDROID_NDK_HOME=/path/to/ndk
+android/scripts/build-core.sh
 ```
 
-For open.mp, use:
+Then follow [android/integration/buy21/README.md](android/integration/buy21/README.md): include
+the `android/runtime` Gradle module, copy `CefIntegration.{h,cpp}` into the client, call
+`SampCefIntegration::Initialize()` and `Process()`, and forward lifecycle and key events from the
+activity to `SampCef`.
 
-```sh
-scripts/build-openmp-component.sh --openmp-root /path/to/open.mp
-scripts/build-openmp-component.sh --openmp-root /path/to/open.mp --server-root /path/to/omp-server
-```
+The server side is the same as before: load the SA:MP plugin or the open.mp component and include
+`server/cef.inc`. The client connects to `SA:MP port + 2` over UDP.
 
-More details are in [openmp-component/README.md](openmp-component/README.md).
+## Documentation
 
-## API documentation
-
-- [English API notes](docs/main_en.md)
 - [Russian API notes](docs/main_ru.md)
+- [English API notes](docs/main_en.md)
 - [Build notes](docs/build.md)
+- [Integration example](android/integration/buy21/README.md)
+- [Smoke test](examples/android-smoke/README.md)
 
-## Video examples
+## Feature support
 
-- [Full-house browser surface](https://www.youtube.com/watch?v=Jh9IBlOKoVM)
-- [Basic interfaces](https://www.youtube.com/watch?v=jU-O8_t1AfI)
-- [Custom GTA interface](https://www.youtube.com/watch?v=qs7n8LoVYs4)
-- [Voice chat](https://www.youtube.com/watch?v=vcyTjn3RJhs)
-- [In-game TV example](https://www.youtube.com/watch?v=6OnCSHKcOGU)
+| Feature | Windows client | Android port | Notes |
+| --- | --- | --- | --- |
+| Network protocol, server plugin, open.mp component | yes | yes | unchanged; one server for both platforms |
+| Connection, handshake, reconnect with backoff | yes | yes | same logic; host names resolve preferring IPv4 like RakNet |
+| `cef_create_browser`, `cef_destroy_browser`, `cef_load_url` | yes | yes | |
+| `cef_hide_browser`, `cef.hide` (with mute) | yes | yes | |
+| `cef_focus_browser`, `cef.set_focus`, focus queue | yes | yes | same queue rules; a focused browser takes every touch |
+| `cef_emit_event` → `cef.on` with typed arguments | yes | yes | string, integer, float; NaN and infinities preserved |
+| `cef.emit` → server (space-separated string) and plugins (typed) | yes | yes | identical formatting of numbers and booleans |
+| `cef.off` | yes | yes | |
+| `OnCefInitialize`, `OnCefBrowserCreated` with HTTP status | yes | yes | status 0 on load errors |
+| `cef_always_listen_keys` | yes | yes | hardware keyboard, gamepad, Back as `Escape`; synthetic `KeyboardEvent` |
+| Local assets `sampcef://assets`, path resolution and traversal protection | yes | yes | served as `https://sampcef.assets`; HTTP Range for media; fallback to APK assets |
+| Browser on an object texture (`cef_create_ext_browser`, `cef_append_to_object`, `cef_remove_from_object`) | yes | yes | offscreen WebView → RenderWare raster; hardware capture with software fallback |
+| Pending object attachments before the browser exists | yes | yes | |
+| Object audio, `cef_set_audio_settings` | yes | yes | WebAudio HRTF panner with the same linear falloff; media elements use volume falloff when their source cannot be routed |
+| Overlay audio follows game SFX volume, silent on pause and when hidden | yes | yes | |
+| Mouse input | yes | touch | taps, double taps, scroll, multitouch; no hover |
+| Keyboard input into pages | yes | yes | on-screen keyboard and hardware keyboards |
+| Context menu removed | yes | yes | text selection kept in input fields |
+| Autoplay without user gesture | yes | yes | |
+| Media codecs | VP9, Opus | VP9, Opus, H.264, AAC | Android codecs are system-provided |
+| Microphone and camera (`getUserMedia`) | yes | yes | if the app holds `RECORD_AUDIO` / `CAMERA` |
+| File upload (`<input type=file>`) | yes | yes | needs `SampCef.onActivityResult` from the activity |
+| `cef_toggle_dev_tools` | window | partial | remote debugging through `chrome://inspect` over USB |
+| Ignore invalid TLS certificates | always | optional | `ignore_certificate_errors` in `cef/config.json`, off by default for Google Play |
+| PC-like pixel sizing | yes | optional | `pixel_perfect_overlay`, `pixel_perfect_objects` |
+| Pause and window focus handling | yes | yes | activity `onPause`/`onResume`, game pause menu |
+| Client plugins (`cef_initialize`, `cef_samp_mainloop`, …) | DLL | `.so` | from `cef/plugins/` (staged to internal storage) and `libsampcef_plugin_*.so` in the APK |
+| Plugin API: lists, events, focus, readiness | yes | yes | `cef_list_*` replaces CEF `CefListValue` |
+| Plugin API: object browsers, URL, DevTools, keys, audio, server events | no | yes | added in API version 2 |
+| `cef_ready` | always false | yes | |
+| `cef_on_browser_ready` callbacks | not called | yes | called when the page finishes loading |
+| `cef_dxreset` | D3D reset | GL reset | via `sampcef_on_gl_reset` |
+| Renderer crash recovery | partial | yes | WebView renderer loss recreates the browser with its state |
+| Popups (`window.open`) | separate window | same browser | |
+| Cache and cookies in the game folder | yes | no | WebView keeps them in app data |
+| Logging to `cef_client.log`, `log_level` | yes | yes | also logcat, tag `sampcef` |
+| Supported clients | SA:MP 0.3.7 R1/R3, 0.3.DL R1 | GTA:SA 2.10 SA:MP mobile clients | integration example for Buy_2.1-style clients |
+| ABIs | x86 | armeabi-v7a, arm64-v8a | arm64 linked with 16 KB pages |
+
+## License
+
+Same as upstream: see [LICENSE](LICENSE).
